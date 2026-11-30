@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 function Icon({ name, size = 18, strokeWidth = 1.8 }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true };
@@ -15,6 +15,7 @@ function Icon({ name, size = 18, strokeWidth = 1.8 }) {
     branch: <><circle cx="6" cy="6" r="2" /><circle cx="18" cy="18" r="2" /><circle cx="6" cy="18" r="2" /><path d="M6 8v8m12 0a6 6 0 0 0-6-6H8" /></>,
     clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     check: <path d="m5 12 4 4L19 6" />,
+    refresh: <><path d="M20 7v5h-5" /><path d="M4.9 9A7.5 7.5 0 0 1 17.5 5.5L20 7M4 17v-5h5" /><path d="M19.1 15A7.5 7.5 0 0 1 6.5 18.5L4 17" /></>,
     plus: <><path d="M12 5v14M5 12h14" /></>,
     external: <><path d="M14 3h7v7m0-7L10 14" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></>,
     close: <><path d="m18 6-12 12M6 6l12 12" /></>,
@@ -28,13 +29,42 @@ function formatNumber(value) {
   return new Intl.NumberFormat("en-US").format(value);
 }
 
-function formatToday() {
+function formatToday(date) {
   return new Intl.DateTimeFormat("en-US", {
     weekday: "long",
     month: "long",
     day: "numeric",
     year: "numeric",
-  }).format(new Date()).toUpperCase();
+  }).format(date).toUpperCase();
+}
+
+function formatRelativeTime(timestamp, now) {
+  if (!timestamp) return "Time unavailable";
+
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+
+  const seconds = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
+  if (seconds < 10) return "Just now";
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date);
+}
+
+function formatExactTime(timestamp) {
+  if (!timestamp) return "Time unavailable";
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime())
+    ? timestamp
+    : new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "medium",
+    }).format(date);
 }
 
 function StatusBadge({ status }) {
@@ -56,6 +86,10 @@ function App() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const searchInputRef = useRef(null);
 
   const loadData = async () => {
     try {
@@ -76,15 +110,33 @@ function App() {
       setProjects(projectData);
       setStats(statsData);
       setError("");
+      setLastUpdated(new Date());
+      return true;
     } catch (loadError) {
       setError(loadError.message || "Unable to connect to the API.");
+      return false;
     }
   };
 
   useEffect(() => {
     loadData();
-    const timer = window.setInterval(loadData, 10000);
-    return () => window.clearInterval(timer);
+    const dataTimer = window.setInterval(loadData, 5000);
+    const clockTimer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => {
+      window.clearInterval(dataTimer);
+      window.clearInterval(clockTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleSearchShortcut = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleSearchShortcut);
+    return () => window.removeEventListener("keydown", handleSearchShortcut);
   }, []);
 
   const visibleDeployments = useMemo(() => deployments.filter((deployment) => {
@@ -98,6 +150,20 @@ function App() {
   }), [deployments, projects, query, statusFilter, environmentFilter, projectFilter]);
 
   const latestDeployment = deployments.find((deployment) => deployment.status === "success");
+  const activityDeployments = deployments.slice(0, 5);
+  const successfulCount = deployments.filter((deployment) => deployment.status === "success").length;
+  const inProgressCount = deployments.filter((deployment) => deployment.status === "building").length;
+  const failedCount = deployments.filter((deployment) => deployment.status === "failed").length;
+
+  const refreshDashboard = async () => {
+    setRefreshing(true);
+    try {
+      await loadData();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const handleDeploy = async (event) => {
     event.preventDefault();
     setSubmitting(true);
@@ -204,7 +270,13 @@ function App() {
           <button className="icon-button mobile-menu" onClick={() => setMobileNavOpen(!mobileNavOpen)} aria-label="Toggle navigation"><Icon name={mobileNavOpen ? "close" : "menu"} /></button>
           <div className="breadcrumbs"><span>Workspace</span><Icon name="chevron" size={14} /><strong>{activeNav}</strong></div>
           <div className="topbar-actions">
-            <span className="system-status"><span className="live-dot" /> All systems operational</span>
+            <span className={`system-status ${error ? "system-status-error" : ""}`} title={lastUpdated ? `Last synchronized ${formatExactTime(lastUpdated)}` : "Connecting to the API"}>
+              <span className="live-dot" />{error ? "Connection issue" : "Live updates"}
+            </span>
+            <span className="sync-time">{lastUpdated ? `Updated ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}` : "Connecting…"}</span>
+            <button className={`icon-button refresh-button ${refreshing ? "is-refreshing" : ""}`} onClick={refreshDashboard} disabled={refreshing} aria-label="Refresh dashboard" title="Refresh dashboard">
+              <Icon name="refresh" size={17} />
+            </button>
             <button className="icon-button notification-button" aria-label="Notifications" onClick={() => { setNotice("You’re all caught up."); window.setTimeout(() => setNotice(""), 3000); }}><Icon name="bell" size={18} /><i /></button>
             <div className="topbar-divider" />
             <div className="topbar-avatar">JD</div>
@@ -213,12 +285,35 @@ function App() {
 
         <div className="page-wrap">
           <section className="welcome-row">
-            <div>
-              <div className="eyebrow"><span className="eyebrow-line" /> {formatToday()}</div>
-              <h1>Good morning, Dipanshu Kale <span className="wave">✳</span></h1>
-              <p className="welcome-subtitle">Here’s what’s happening across your projects today.</p>
+            <div className="welcome-copy">
+              <div className="eyebrow"><span className="eyebrow-line" /> {formatToday(now)}</div>
+              <h1>Ship with confidence, Dipanshu.</h1>
+              <p className="welcome-subtitle">A clear view of every release, environment, and team update.</p>
+              <div className="welcome-live"><span className="live-dot" /> Your workspace is syncing in real time</div>
             </div>
-            <button className="primary-button" onClick={() => setModalOpen(true)}><Icon name="plus" size={17} /> New deployment</button>
+            <div className="welcome-actions">
+              <button className="primary-button" onClick={() => setModalOpen(true)}><Icon name="plus" size={17} /> New deployment</button>
+            </div>
+            <div className="hero-visual" aria-hidden="true">
+              <svg viewBox="0 0 360 190" role="presentation">
+                <defs>
+                  <linearGradient id="hero-panel" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#8b7bff" stopOpacity=".9" /><stop offset="1" stopColor="#4dd6b0" stopOpacity=".72" /></linearGradient>
+                  <linearGradient id="hero-beam" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#9b8cff" /><stop offset="1" stopColor="#51d9b2" /></linearGradient>
+                </defs>
+                <path d="M30 101h75m58 0h69m-69 0v-45m0 45v45m-58-45v-45m0 45v45" fill="none" stroke="url(#hero-beam)" strokeDasharray="4 5" strokeWidth="2" />
+                <rect x="14" y="77" width="48" height="48" rx="14" fill="#fff" fillOpacity=".12" stroke="#fff" strokeOpacity=".24" />
+                <path d="M28 94h20M28 101h15M28 108h18" stroke="#fff" strokeLinecap="round" strokeOpacity=".9" strokeWidth="2" />
+                <rect x="95" y="32" width="68" height="48" rx="12" fill="#fff" fillOpacity=".13" stroke="#fff" strokeOpacity=".24" />
+                <circle cx="109" cy="47" r="3" fill="#66e0bd" /><path d="M120 47h29M106 59h42M106 67h26" stroke="#fff" strokeLinecap="round" strokeOpacity=".72" strokeWidth="2" />
+                <rect x="95" y="122" width="68" height="40" rx="12" fill="#fff" fillOpacity=".13" stroke="#fff" strokeOpacity=".24" />
+                <path d="M108 142h42M108 151h28" stroke="#fff" strokeLinecap="round" strokeOpacity=".72" strokeWidth="2" />
+                <rect x="218" y="68" width="92" height="66" rx="17" fill="url(#hero-panel)" />
+                <rect x="234" y="83" width="60" height="36" rx="9" fill="#171c37" fillOpacity=".24" />
+                <path d="M247 101h8l5-8 8 16 5-8h8" fill="none" stroke="#fff" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" />
+                <circle cx="306" cy="62" r="5" fill="#71e0bc" /><circle cx="75" cy="55" r="3" fill="#c6bdff" /><circle cx="190" cy="29" r="4" fill="#fff" fillOpacity=".62" />
+              </svg>
+              <span className="hero-float">●&nbsp; build passed</span>
+            </div>
           </section>
 
           {error && <div className="alert alert-error" role="alert"><span>{error}</span><button onClick={loadData}>Retry</button></div>}
@@ -228,37 +323,35 @@ function App() {
             <article className="stat-card">
               <div className="stat-top"><span>Total deployments</span><span className="stat-icon icon-lilac"><Icon name="layers" size={17} /></span></div>
               <div className="stat-number">{stats ? formatNumber(stats.totalDeployments) : "—"}</div>
-              <div className="stat-foot"><span className="trend-up"><Icon name="chart" size={13} /> 12.8%</span><span>vs. last month</span></div>
-              <div className="sparkline spark-purple"><span style={{ height: "36%" }} /><span style={{ height: "52%" }} /><span style={{ height: "43%" }} /><span style={{ height: "69%" }} /><span style={{ height: "55%" }} /><span style={{ height: "81%" }} /><span style={{ height: "67%" }} /><span style={{ height: "100%" }} /></div>
+              <div className="stat-foot"><span className="stat-foot-neutral">Across all environments</span></div>
             </article>
             <article className="stat-card">
               <div className="stat-top"><span>Success rate</span><span className="stat-icon icon-mint"><Icon name="check" size={17} /></span></div>
               <div className="stat-number">{stats ? `${stats.successRate}%` : "—"}</div>
-              <div className="stat-foot"><span className="trend-up"><Icon name="chart" size={13} /> 2.4%</span><span>vs. last month</span></div>
-              <div className="sparkline spark-green"><span style={{ height: "44%" }} /><span style={{ height: "57%" }} /><span style={{ height: "51%" }} /><span style={{ height: "74%" }} /><span style={{ height: "69%" }} /><span style={{ height: "84%" }} /><span style={{ height: "77%" }} /><span style={{ height: "100%" }} /></div>
+              <div className="stat-foot"><span className="stat-foot-neutral">{successfulCount} successful releases</span></div>
             </article>
             <article className="stat-card">
               <div className="stat-top"><span>Active projects</span><span className="stat-icon icon-sky"><Icon name="folder" size={17} /></span></div>
               <div className="stat-number">{stats ? formatNumber(stats.activeProjects) : "—"}</div>
               <div className="stat-foot"><span className="stat-foot-neutral">Across your workspace</span></div>
-              <div className="project-stack" aria-hidden="true"><span className="stack-violet">A</span><span className="stack-blue">M</span><span className="stack-orange">P</span><span className="stack-green">C</span><span className="stack-more">+0</span></div>
+              <div className="project-stack" aria-hidden="true">{projects.slice(0, 4).map((project) => <span key={project.id} className={`stack-${project.color}`}>{project.name.slice(0, 1)}</span>)}{projects.length > 4 && <span className="stack-more">+{projects.length - 4}</span>}</div>
             </article>
             <article className="stat-card">
               <div className="stat-top"><span>Production deploys</span><span className="stat-icon icon-peach"><Icon name="chart" size={17} /></span></div>
               <div className="stat-number">{stats ? formatNumber(stats.productionDeployments) : "—"}</div>
-              <div className="stat-foot"><span className="stat-foot-neutral">{latestDeployment ? `Latest ${latestDeployment.time}` : "No deployments yet"}</span></div>
-              <div className="last-deploy"><span className="last-deploy-indicator"><Icon name="check" size={11} /></span><span>Latest deploy</span><strong>{latestDeployment?.id ?? "—"}</strong></div>
+              <div className="stat-foot"><span className="stat-foot-neutral">{latestDeployment ? `Latest ${formatRelativeTime(latestDeployment.createdAt ?? latestDeployment.time, now)}` : "No successful deploys"}</span></div>
+              <div className="last-deploy"><span className="last-deploy-indicator"><Icon name="check" size={11} /></span><span>Latest successful</span></div>
             </article>
           </section>
 
           <section className="content-grid">
             <div className="deployments-card" id="deployments">
               <div className="section-heading">
-                <div><h2>Recent deployments</h2><p>A live feed of everything shipping across your workspace.</p></div>
+              <div><h2>Recent deployments</h2><p>Live release activity across every project and environment.</p></div>
                 <button className="text-button" onClick={() => { setStatusFilter("all"); setEnvironmentFilter("all"); setProjectFilter("all"); setActiveNav("Deployments"); document.getElementById("deployments")?.scrollIntoView({ behavior: "smooth" }); }}>View all <Icon name="arrow" size={14} /></button>
               </div>
               <div className="table-toolbar">
-                <label className="search-field"><Icon name="search" size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search deployments..." aria-label="Search deployments" /><kbd>⌘ K</kbd></label>
+                <label className="search-field"><Icon name="search" size={16} /><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search deployments..." aria-label="Search deployments" /><kbd>Ctrl K</kbd></label>
                 <div className="filter-group">
                   <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status">
                     <option value="all">All statuses</option><option value="success">Ready</option><option value="building">Building</option><option value="failed">Failed</option><option value="cancelled">Canceled</option>
@@ -279,7 +372,7 @@ function App() {
                         <td><span className={`environment-chip env-${deployment.environment.toLowerCase()}`}><span />{deployment.environment}</span></td>
                         <td><StatusBadge status={deployment.status} /></td>
                         <td><div className="author-cell"><span className={`author-avatar avatar-${deployment.initials.toLowerCase()}`}>{deployment.initials}</span><span>{deployment.author}</span></div></td>
-                        <td><div className="time-cell"><span>{deployment.time}</span><small>{deployment.duration}</small></div></td>
+                        <td><div className="time-cell"><time dateTime={deployment.createdAt} title={formatExactTime(deployment.createdAt)}>{formatRelativeTime(deployment.createdAt ?? deployment.time, now)}</time><small>{deployment.duration}</small></div></td>
                         <td><button className="row-action" aria-label={`Open ${deployment.id}`} onClick={() => { setNotice(`${deployment.id} · ${deployment.message}`); window.setTimeout(() => setNotice(""), 4000); }}><Icon name="external" size={15} /></button></td>
                       </tr>;
                     })}
@@ -293,18 +386,24 @@ function App() {
             <aside className="activity-card">
               <div className="activity-header"><div><h2>Activity</h2><p>What’s happening right now</p></div><button className="icon-button more-button" aria-label="More activity options">···</button></div>
               <div className="activity-feed">
-                <div className="activity-item"><span className="activity-avatar activity-purple">OC</span><div><p><strong>Olivia Chen</strong> deployed <strong>Acme Storefront</strong> to production</p><span className="activity-time">2 minutes ago <i>·</i> <span className="activity-success">Ready</span></span></div></div>
-                <div className="activity-item"><span className="activity-avatar activity-blue"><Icon name="branch" size={15} /></span><div><p>New preview created for <strong>spring-campaign</strong></p><span className="activity-time">18 minutes ago <i>·</i> Marketing site</span></div></div>
-                <div className="activity-item"><span className="activity-avatar activity-orange">ML</span><div><p><strong>Marcus Lee</strong> pushed 3 commits to <strong>payments-api</strong></p><span className="activity-time">25 minutes ago <i>·</i> main</span></div></div>
-                <div className="activity-item"><span className="activity-avatar activity-red"><span /></span><div><p>Deployment failed for <strong>Customer dashboard</strong></p><span className="activity-time">32 minutes ago <i>·</i> <span className="activity-failed">Needs attention</span></span></div></div>
-                <div className="activity-item"><span className="activity-avatar activity-green"><Icon name="check" size={15} /></span><div><p><strong>Ethan Park</strong> deployed <strong>Payments API</strong> to staging</p><span className="activity-time">2 hours ago <i>·</i> Ready</span></div></div>
+                {activityDeployments.length === 0 && <p className="activity-empty">Deployments will appear here as your team ships.</p>}
+                {activityDeployments.map((deployment) => {
+                  const project = projects.find((item) => item.id === deployment.projectId);
+                  const statusLabel = { success: "Ready", building: "Building", failed: "Failed", cancelled: "Canceled" }[deployment.status] ?? deployment.status;
+                  return <div className="activity-item" key={deployment.id}>
+                    <span className={`activity-avatar activity-${deployment.status}`}>{deployment.initials}</span>
+                    <div><p><strong>{deployment.author}</strong> deployed <strong>{project?.name ?? "a project"}</strong> to {deployment.environment.toLowerCase()}</p>
+                      <time className="activity-time" dateTime={deployment.createdAt} title={formatExactTime(deployment.createdAt)}>{formatRelativeTime(deployment.createdAt ?? deployment.time, now)} <i>·</i> <span className={`activity-${deployment.status}-text`}>{statusLabel}</span></time>
+                    </div>
+                  </div>;
+                })}
               </div>
               <button className="activity-link" onClick={() => { setActiveNav("Deployments"); document.getElementById("deployments")?.scrollIntoView({ behavior: "smooth" }); }}>View all activity <Icon name="arrow" size={14} /></button>
               <div className="status-summary">
                 <div className="status-summary-header"><span>DEPLOYMENT HEALTH</span><span className="health-live"><span /> LIVE</span></div>
-                <div className="health-row"><span><i className="health-dot health-good" /> Successful</span><strong>{deployments.filter((item) => item.status === "success").length}</strong></div>
-                <div className="health-row"><span><i className="health-dot health-building" /> In progress</span><strong>{deployments.filter((item) => item.status === "building").length}</strong></div>
-                <div className="health-row"><span><i className="health-dot health-bad" /> Needs attention</span><strong>{deployments.filter((item) => item.status === "failed").length}</strong></div>
+                <div className="health-row"><span><i className="health-dot health-good" /> Successful</span><strong>{successfulCount}</strong></div>
+                <div className="health-row"><span><i className="health-dot health-building" /> In progress</span><strong>{inProgressCount}</strong></div>
+                <div className="health-row"><span><i className="health-dot health-bad" /> Needs attention</span><strong>{failedCount}</strong></div>
               </div>
             </aside>
           </section>

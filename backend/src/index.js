@@ -17,6 +17,27 @@ const dataFile = path.join(dataDir, "deploytrack.json");
 
 app.use(express.json());
 
+const minutesAgo = (minutes) =>
+  new Date(Date.now() - minutes * 60 * 1000).toISOString();
+
+function timestampFromLegacyTime(value) {
+  const match = typeof value === "string"
+    ? value.match(/^(\d+)\s+(min(?:ute)?s?|h(?:ou)?rs?|days?) ago$/i)
+    : null;
+
+  if (!match) return new Date().toISOString();
+
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const multiplier = unit.startsWith("m")
+    ? 60 * 1000
+    : unit.startsWith("h")
+      ? 60 * 60 * 1000
+      : 24 * 60 * 60 * 1000;
+
+  return new Date(Date.now() - amount * multiplier).toISOString();
+}
+
 app.get("/health", (_req, res) => {
   res.status(200).json({
     status: "healthy",
@@ -33,14 +54,14 @@ const initialProjects = [
 ];
 
 const initialDeployments = [
-  { id: "dpl_8f31c", projectId: "prj_01", environment: "Production", status: "success", branch: "main", commit: "a91c4f2", message: "Add product recommendations", author: "Olivia Chen", initials: "OC", time: "2 min ago", duration: "1m 24s" },
-  { id: "dpl_7c20a", projectId: "prj_03", environment: "Production", status: "building", branch: "main", commit: "d82e1b9", message: "Improve webhook retry handling", author: "Marcus Lee", initials: "ML", time: "6 min ago", duration: "Building…" },
-  { id: "dpl_6a09e", projectId: "prj_02", environment: "Preview", status: "success", branch: "feat/spring-campaign", commit: "c04f78d", message: "Update spring campaign landing page", author: "Sofia Ramirez", initials: "SR", time: "18 min ago", duration: "48s" },
-  { id: "dpl_5b82d", projectId: "prj_04", environment: "Production", status: "failed", branch: "main", commit: "f63a2d1", message: "Add account activity filters", author: "Noah Williams", initials: "NW", time: "32 min ago", duration: "26s" },
-  { id: "dpl_4e18f", projectId: "prj_01", environment: "Preview", status: "success", branch: "fix/cart-empty-state", commit: "3eb12c8", message: "Fix cart empty state", author: "Olivia Chen", initials: "OC", time: "1 hr ago", duration: "1m 02s" },
-  { id: "dpl_3d71b", projectId: "prj_03", environment: "Staging", status: "success", branch: "release/v2.8", commit: "b217e6a", message: "Prepare v2.8 release", author: "Ethan Park", initials: "EP", time: "2 hrs ago", duration: "54s" },
-  { id: "dpl_2c45a", projectId: "prj_02", environment: "Production", status: "success", branch: "main", commit: "e09a334", message: "Optimize hero image loading", author: "Sofia Ramirez", initials: "SR", time: "3 hrs ago", duration: "39s" },
-  { id: "dpl_1a93f", projectId: "prj_04", environment: "Preview", status: "cancelled", branch: "feat/team-invites", commit: "7a2c01e", message: "Add team invitations", author: "Noah Williams", initials: "NW", time: "5 hrs ago", duration: "12s" },
+  { id: "dpl_8f31c", projectId: "prj_01", environment: "Production", status: "success", branch: "main", commit: "a91c4f2", message: "Add product recommendations", author: "Olivia Chen", initials: "OC", createdAt: minutesAgo(2), duration: "1m 24s" },
+  { id: "dpl_7c20a", projectId: "prj_03", environment: "Production", status: "building", branch: "main", commit: "d82e1b9", message: "Improve webhook retry handling", author: "Marcus Lee", initials: "ML", createdAt: minutesAgo(6), duration: "Building…" },
+  { id: "dpl_6a09e", projectId: "prj_02", environment: "Preview", status: "success", branch: "feat/spring-campaign", commit: "c04f78d", message: "Update spring campaign landing page", author: "Sofia Ramirez", initials: "SR", createdAt: minutesAgo(18), duration: "48s" },
+  { id: "dpl_5b82d", projectId: "prj_04", environment: "Production", status: "failed", branch: "main", commit: "f63a2d1", message: "Add account activity filters", author: "Noah Williams", initials: "NW", createdAt: minutesAgo(32), duration: "26s" },
+  { id: "dpl_4e18f", projectId: "prj_01", environment: "Preview", status: "success", branch: "fix/cart-empty-state", commit: "3eb12c8", message: "Fix cart empty state", author: "Olivia Chen", initials: "OC", createdAt: minutesAgo(60), duration: "1m 02s" },
+  { id: "dpl_3d71b", projectId: "prj_03", environment: "Staging", status: "success", branch: "release/v2.8", commit: "b217e6a", message: "Prepare v2.8 release", author: "Ethan Park", initials: "EP", createdAt: minutesAgo(120), duration: "54s" },
+  { id: "dpl_2c45a", projectId: "prj_02", environment: "Production", status: "success", branch: "main", commit: "e09a334", message: "Optimize hero image loading", author: "Sofia Ramirez", initials: "SR", createdAt: minutesAgo(180), duration: "39s" },
+  { id: "dpl_1a93f", projectId: "prj_04", environment: "Preview", status: "cancelled", branch: "feat/team-invites", commit: "7a2c01e", message: "Add team invitations", author: "Noah Williams", initials: "NW", createdAt: minutesAgo(300), duration: "12s" },
 ];
 
 let projects = initialProjects;
@@ -76,7 +97,17 @@ async function loadState() {
     }
 
     projects = state.projects;
-    deployments = state.deployments;
+    let migratedTimestamps = false;
+    deployments = state.deployments.map((deployment) => {
+      if (deployment.createdAt) return deployment;
+      migratedTimestamps = true;
+      return {
+        ...deployment,
+        createdAt: timestampFromLegacyTime(deployment.time),
+      };
+    });
+
+    if (migratedTimestamps) await persistState();
 
     console.log(`Loaded ${projects.length} projects and ${deployments.length} deployments.`);
   } catch (error) {
@@ -166,7 +197,7 @@ app.post("/api/deployments", async (req, res, next) => {
       message: `Manual deployment from ${branch.trim()}`,
       author: "You",
       initials: "YO",
-      time: "just now",
+      createdAt: new Date().toISOString(),
       duration: "Building…",
     };
 
