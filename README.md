@@ -56,8 +56,8 @@ The frontend build is written to `frontend/dist`. The backend serves the built a
 ## API
 
 - `GET /api/projects` — workspace projects
-- `GET /api/deployments` — deployment history; supports `status`, `environment`, `projectId`, and `search` query parameters
+- `GET /api/deployments` — deployment history with an ISO 8601 `createdAt` timestamp; supports `status`, `environment`, `projectId`, and `search` query parameters
 - `GET /api/stats` — deployment overview metrics
 - `POST /api/deployments` — start an in-memory deployment with `{ "projectId": "prj_01", "environment": "Production", "branch": "main" }`
 
-Demo deployments are stored in memory and reset when the API server restarts. A newly triggered demo deployment changes from building to ready after a short delay.
+The dashboard refreshes deployment data automatically every five seconds and updates relative timestamps live. A newly triggered demo deployment changes from building to ready after a short delay.

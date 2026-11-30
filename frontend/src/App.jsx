@@ -252,14 +252,14 @@ function App() {
           <div className="plan-card">
             <div className="plan-card-top"><span className="plan-icon">✳</span><span className="plan-tag">FREE PLAN</span></div>
             <strong>Good things are shipping.</strong>
-            <p>You’ve used {Math.min(deployments.length, 8)} of 100 deployments this month.</p>
-            <div className="plan-meter"><span style={{ width: `${Math.min(deployments.length, 8)}%` }} /></div>
+            <p>You’ve tracked {Math.min(deployments.length, 100)} of 100 releases in this workspace.</p>
+            <div className="plan-meter"><span style={{ width: `${Math.min(deployments.length, 100)}%` }} /></div>
             <button onClick={() => { setNotice("You're on the latest plan."); window.setTimeout(() => setNotice(""), 3000); }}>Explore plans <Icon name="arrow" size={13} /></button>
           </div>
           <button className="nav-item settings-link" onClick={() => { setNotice("Workspace settings are coming soon."); window.setTimeout(() => setNotice(""), 3500); }}><Icon name="settings" size={17} /><span>Settings</span></button>
           <div className="user-profile">
-            <div className="user-avatar">JD</div>
-            <div className="user-copy"><strong>Dipanshu Kale</strong><span>jordan@acme.co</span></div>
+            <div className="user-avatar">DK</div>
+            <div className="user-copy"><strong>Dipanshu Kale</strong><span>Workspace admin</span></div>
             <button className="profile-menu" aria-label="Profile menu">···</button>
           </div>
         </div>
@@ -273,13 +273,13 @@ function App() {
             <span className={`system-status ${error ? "system-status-error" : ""}`} title={lastUpdated ? `Last synchronized ${formatExactTime(lastUpdated)}` : "Connecting to the API"}>
               <span className="live-dot" />{error ? "Connection issue" : "Live updates"}
             </span>
-            <span className="sync-time">{lastUpdated ? `Updated ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}` : "Connecting…"}</span>
+            <span className="sync-time">{lastUpdated ? `Synced ${lastUpdated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}` : "Connecting…"}</span>
             <button className={`icon-button refresh-button ${refreshing ? "is-refreshing" : ""}`} onClick={refreshDashboard} disabled={refreshing} aria-label="Refresh dashboard" title="Refresh dashboard">
               <Icon name="refresh" size={17} />
             </button>
             <button className="icon-button notification-button" aria-label="Notifications" onClick={() => { setNotice("You’re all caught up."); window.setTimeout(() => setNotice(""), 3000); }}><Icon name="bell" size={18} /><i /></button>
             <div className="topbar-divider" />
-            <div className="topbar-avatar">JD</div>
+            <div className="topbar-avatar">DK</div>
           </div>
         </header>
 
@@ -289,7 +289,7 @@ function App() {
               <div className="eyebrow"><span className="eyebrow-line" /> {formatToday(now)}</div>
               <h1>Ship with confidence, Dipanshu.</h1>
               <p className="welcome-subtitle">A clear view of every release, environment, and team update.</p>
-              <div className="welcome-live"><span className="live-dot" /> Your workspace is syncing in real time</div>
+              <div className="welcome-live"><span className="live-dot" />{error ? "Live sync paused — check your connection" : "Your workspace is syncing in real time"}</div>
             </div>
             <div className="welcome-actions">
               <button className="primary-button" onClick={() => setModalOpen(true)}><Icon name="plus" size={17} /> New deployment</button>
@@ -312,7 +312,7 @@ function App() {
                 <path d="M247 101h8l5-8 8 16 5-8h8" fill="none" stroke="#fff" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" />
                 <circle cx="306" cy="62" r="5" fill="#71e0bc" /><circle cx="75" cy="55" r="3" fill="#c6bdff" /><circle cx="190" cy="29" r="4" fill="#fff" fillOpacity=".62" />
               </svg>
-              <span className="hero-float">●&nbsp; build passed</span>
+              <span className="hero-float"><span className="live-dot" /> Deployment pipeline</span>
             </div>
           </section>
 
