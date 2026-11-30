@@ -116,30 +116,53 @@ jobs:
           script: |
             set -e
 
+            echo "======================================"
+            echo "Starting DeployTrack deployment"
+            echo "======================================"
+
             cd ~/deploytrack
 
             export ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
-            echo "Logging in to Amazon ECR..."
+            # Persist image versions on EC2
+            cat > .env <<EOF
+            BACKEND_IMAGE=${ECR_REGISTRY}/${BACKEND_REPO}:${IMAGE_TAG}
+            FRONTEND_IMAGE=${ECR_REGISTRY}/${FRONTEND_REPO}:${IMAGE_TAG}
+            EOF
+
+            chmod 600 .env
+
+            echo "Deployment configuration:"
+            cat .env
+
+            # Authenticate with Amazon ECR
+            echo "Logging in to ECR..."
 
             aws ecr get-login-password --region "$AWS_REGION" | \
               docker login --username AWS --password-stdin "$ECR_REGISTRY"
 
-            export BACKEND_IMAGE="${ECR_REGISTRY}/${BACKEND_REPO}:${IMAGE_TAG}"
-            export FRONTEND_IMAGE="${ECR_REGISTRY}/${FRONTEND_REPO}:${IMAGE_TAG}"
-
-            echo "Pulling application images..."
+            # Pull application images
+            echo "Pulling Docker images..."
 
             docker compose pull
 
-            echo "Deploying application..."
+            # Deploy application
+            echo "Deploying containers..."
 
             docker compose up -d --no-build --remove-orphans
 
-            echo "Removing unused images..."
+            # Cleanup unused Docker images
+            echo "Cleaning up unused images..."
 
             docker image prune -f
 
-            echo "Deployment status:"
+            # Verify deployment
+            echo "======================================"
+            echo "Deployment status"
+            echo "======================================"
 
             docker compose ps
+
+            echo "======================================"
+            echo "DeployTrack deployment completed!"
+            echo "======================================"
