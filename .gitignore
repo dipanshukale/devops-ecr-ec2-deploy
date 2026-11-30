@@ -22,3 +22,13 @@ data/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# SSH private keys
+*.pem
+deploytrack-ec2-key
+keys/
+
+# Environment secrets
+.env
+.env.*
+!.env.example

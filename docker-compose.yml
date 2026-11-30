@@ -1,9 +1,7 @@
+
 services:
   backend:
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
-    image: deploytrack-backend:local
+    image: ${BACKEND_IMAGE}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -16,10 +14,7 @@ services:
       - deploytrack-data:/app/data
 
   frontend:
-    build:
-      context: .
-      dockerfile: frontend/Dockerfile
-    image: deploytrack-frontend:local
+    image: ${FRONTEND_IMAGE}
     restart: unless-stopped
     ports:
       - "8080:80"
