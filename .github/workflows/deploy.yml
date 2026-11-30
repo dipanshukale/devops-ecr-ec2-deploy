@@ -14,7 +14,7 @@ env:
   AWS_REGION: ap-south-1
   AWS_ACCOUNT_ID: "898387648653"
   BACKEND_REPO: deploytrack-backend
-  FRONTEND_REPO: deploytrack-frontend
+  FRONTEND_REPO: deploy-frontend
 
 jobs:
 
@@ -37,7 +37,7 @@ jobs:
         run: |
           docker build \
             -f frontend/Dockerfile \
-            -t deploytrack-frontend:${GITHUB_SHA} .
+            -t deploy-frontend:${GITHUB_SHA} .
 
   # JOB 2: Push images to ECR
   publish:
